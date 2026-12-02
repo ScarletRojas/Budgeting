@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Money</title>
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+{# This month's spending vs. your personal budget (30% of this month's income) #}
+{% set ns = namespace(spent=0, inc=0) %}
+{% for e in expenses %}{% if e.date[:7] == today[:7] %}{% set ns.spent = ns.spent + e.amount %}{% endif %}{% endfor %}
+{% for i in incomes %}{% if i.date[:7] == today[:7] %}{% set ns.inc = ns.inc + i.amount %}{% endif %}{% endfor %}
+<body data-spent="{{ ns.spent }}" data-limit="{{ ns.inc * 0.30 }}"><main class="dash">
+<header>
+  <div>
+    <p class="label">Total balance (debit + savings - card debt)</p>
+    <h1>${{ "%.2f"|format(total) }}</h1>
+    <p class="label" id="status"></p>
+  </div>
+  <button id="bgBtn" type="button">Switch background</button>
+</header>
+
+<section class="row">
+  <div><p class="label">Debit</p><b>${{ "%.2f"|format(debit) }}</b></div>
+  <div><p class="label">Savings</p><b>${{ "%.2f"|format(savings) }}</b></div>
+  <div><p class="label">Credit card owed</p><b>${{ "%.2f"|format(owed) }}</b></div>
+</section>
+
+<section><h2>Savings buckets</h2>
+  <table>{% for name, amt in buckets.items() %}<tr><td>{{ name }}</td><td class="n">${{ "%.2f"|format(amt) }}</td></tr>{% endfor %}</table>
+  {% if savings > 0 %}<div class="chart"><canvas id="bucketChart"></canvas></div>
+  {% else %}<p class="hint">Your savings chart appears here once you add income.</p>{% endif %}
+</section>
+
+<section><h2>Add income</h2>
+  <form method="post" action="/add/income" class="inline">
+    <input type="date" name="date" value="{{ today }}" required>
+    <input type="number" name="amount" step="0.01" min="0" placeholder="Amount" required>
+    <input name="note" placeholder="Note (e.g. paycheck)">
+    <button>Add income</button>
+  </form>
+  <table>{% for i in incomes %}<tr>
+    <td>{{ i.date }}</td><td class="n">${{ "%.2f"|format(i.amount) }}</td>
+    <td class="hint">Move ${{ i.savings }} to savings: {% for k, v in i.parts.items() %}{{ k }} ${{ v }}{{ ", " if not loop.last }}{% endfor %}. Keep ${{ i.personal }}.</td>
+    <td class="act"><a href="/edit/income/{{ i.id }}">Edit</a>
+      <form method="post" action="/delete/income/{{ i.id }}"><button class="link">Delete</button></form></td></tr>
+  {% else %}<tr><td class="hint">No income yet. Add your first check above.</td></tr>{% endfor %}</table>
+</section>
+
+<section><h2>Add expense</h2>
+  <form method="post" action="/add/expenses" class="inline">
+    <input type="date" name="date" value="{{ today }}" required>
+    <input type="number" name="amount" step="0.01" min="0" placeholder="Amount" required>
+    <select name="category">{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select>
+    <input name="note" placeholder="What was it?">
+    <button>Add expense</button>
+  </form>
+  {% if by_category %}<h3>Where your money goes</h3>
+  <div class="chart"><canvas id="spendChart"></canvas></div>{% endif %}
+  <table>{% for e in expenses %}<tr>
+    <td>{{ e.date }}</td><td class="n">${{ "%.2f"|format(e.amount) }}</td><td>{{ e.category }}</td><td class="hint">{{ e.note }}</td>
+    <td class="act"><a href="/edit/expenses/{{ e.id }}">Edit</a>
+      <form method="post" action="/delete/expenses/{{ e.id }}"><button class="link">Delete</button></form></td></tr>
+  {% else %}<tr><td class="hint">No expenses yet.</td></tr>{% endfor %}</table>
+</section>
+
+<section><h2>Goals</h2>
+  <form method="post" action="/add/goals" class="inline">
+    <input name="name" placeholder="Goal name" required>
+    <select name="bucket"><option>Total</option>{% for b in buckets %}<option>{{ b }}</option>{% endfor %}</select>
+    <input type="number" name="target" step="0.01" min="1" placeholder="Target $" required>
+    <input type="date" name="deadline" required>
+    <button>Add goal</button>
+  </form>
+  {% for g in goals %}<div class="goal">
+    <p><b>{{ g.name }}</b> ({{ g.bucket }}): ${{ "%.2f"|format(g.current) }} of ${{ "%.2f"|format(g.target) }} by {{ g.deadline }}</p>
+    <div class="track"><i style="width: {{ g.pct }}%"></i></div>
+    <p class="hint">{% if g.monthly > 0 %}Save ${{ "%.2f"|format(g.monthly) }} per month to get there on time.{% else %}Goal reached.{% endif %}
+      <a href="/edit/goals/{{ g.id }}">Edit</a>
+      <form method="post" action="/delete/goals/{{ g.id }}" class="plain"><button class="link">Delete</button></form></p>
+  </div>{% else %}<p class="hint">No goals yet. Set a target and a date above.</p>{% endfor %}
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+  // Colors reused by both charts
+  const colors = ["#e58fb0", "#b78bd6", "#8fc7e5", "#f2c38f", "#9fd6b8", "#f4a3a3", "#c9b8e8", "#f7d6e0"];
+  function doughnut(id, labels, values) {
+    const el = document.getElementById(id);
+    if (!el) return;                      // chart not on the page yet (no data)
+    new Chart(el, { type: "doughnut",
+      data: { labels: labels, datasets: [{ data: values, backgroundColor: colors }] },
+      options: { plugins: { legend: { position: "right" } } } });
+  }
+  doughnut("bucketChart", {{ buckets.keys()|list|tojson }}, {{ buckets.values()|list|tojson }});
+  doughnut("spendChart", {{ by_category|map(attribute='category')|list|tojson }},
+                         {{ by_category|map(attribute='t')|list|tojson }});
+
+  // ---- Background toggle ----
+  // "mood": pastel green -> yellow -> red as you use up this month's personal budget.
+  // "pink": a fixed pastel pink. Your choice is remembered in the browser.
+  const PINK = "#fbe4ec";
+  const spent = parseFloat(document.body.dataset.spent);
+  const limit = parseFloat(document.body.dataset.limit);   // 30% of this month's income
+  const used = limit > 0 ? spent / limit : (spent > 0 ? 1 : 0);  // 0.5 = half the budget used
+  let mode = "mood";
+  try { mode = localStorage.getItem("bgMode") || "mood"; } catch (e) {}
+
+  function applyBackground() {
+    const hue = 140 * (1 - Math.min(used, 1));  // green(140) to red(0)
+    document.body.style.background = mode === "pink" ? PINK : `hsl(${hue}, 75%, 90%)`;
+    document.getElementById("bgBtn").textContent = mode === "pink" ? "Use budget colors" : "Use pink background";
+    document.getElementById("status").textContent = limit <= 0
+      ? `No income added this month yet, so your personal budget is $0 (spent so far: $${spent.toFixed(2)}).`
+      : `Personal budget this month: ${Math.round(used * 100)}% used ($${spent.toFixed(2)} of $${limit.toFixed(2)})`;
+  }
+  document.getElementById("bgBtn").onclick = () => {
+    mode = mode === "pink" ? "mood" : "pink";
+    try { localStorage.setItem("bgMode", mode); } catch (e) {}
+    applyBackground();
+  };
+  applyBackground();
+</script>
+</body></html>

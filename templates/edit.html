@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Edit</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body><main>
+<h2>Edit {{ table }}</h2>
+<form method="post" class="stack">
+  {% for f in fields %}<label>{{ f }}
+    <input name="{{ f }}" value="{{ row[f] }}" {% if f in ('date','deadline') %}type="date"{% endif %} required></label>{% endfor %}
+  <button>Save changes</button> <a href="/">Cancel</a>
+</form></main></body></html>
