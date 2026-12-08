@@ -5,7 +5,7 @@ from datetime import date
 app = Flask(__name__)
 DB = "money.db"
 
-# ============ SETTINGS: change these to fit your life ============
+#       BACK DATA, STARTING, SPLIT AND CATEGORIES
 TRACKING_START = date(2026, 12, 1)   # the day you start using the app
 START_DEBIT = 855.64                   # money in debit on that day
 START_CREDIT_OWED = 65.19             # what you owe on your credit card that day
@@ -13,16 +13,14 @@ START_BUCKETS = {"Emergency Fund": 9628.78, "Car": 0.00, "Vacation": 1444.32,
                  "Gifts": 962.87, "Fidelity": 251.64}   # money already in each savings bucket
 SAVINGS_PCT = 0.70                   # 70% of each check is for savings, 30% stays personal
 # How the 70% is divided (must add up to 1.0). Emergency fund is the biggest.
-SPLIT = {"Emergency Fund": 0.50, "Car": 0.20, "Vacation": 0.15, "Gifts": 0.15}
+SPLIT = {"Emergency Fund": 0.50, "Car": 0.30, "Vacation": 0.15, "Gifts": 0.05}
 FIDELITY_AMOUNT = 50.00              # fixed amount, taken from debit on the 24th
 FIDELITY_DAY = 24
-CATEGORIES = ["Food", "Gas", "Subscriptions", "Shopping", "School", "Fun",
-              "Credit Card Payment", "Other"]
-# ==================================================================
+CATEGORIES = ["Food", "Gas", "Subscriptions", "Shopping", "School", "Fun", "Credit Card Payment", "Other"]
 
 # Which columns each table has (used to add and edit rows with the same code)
 FIELDS = {"income": ["date", "amount", "note"],
-          "expenses": ["date", "amount", "category", "note"],
+          "expenses": ["date", "amount", "category", "paid_from", "note"],
           "goals": ["name", "bucket", "target", "deadline"]}
 
 def db():
@@ -34,9 +32,14 @@ def init_db():
     con = db()
     con.executescript("""
     CREATE TABLE IF NOT EXISTS income(id INTEGER PRIMARY KEY, date TEXT, amount REAL, note TEXT);
-    CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY, date TEXT, amount REAL, category TEXT, note TEXT);
+    CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY, date TEXT, amount REAL, category TEXT, note TEXT,
+                                        paid_from TEXT DEFAULT 'Debit');
     CREATE TABLE IF NOT EXISTS goals(id INTEGER PRIMARY KEY, name TEXT, bucket TEXT, target REAL, deadline TEXT);
     """)
+    # Older databases don't have the paid_from column yet, so add it (old expenses become 'Debit').
+    columns = [r[1] for r in con.execute("PRAGMA table_info(expenses)")]
+    if "paid_from" not in columns:
+        con.execute("ALTER TABLE expenses ADD COLUMN paid_from TEXT DEFAULT 'Debit'")
     con.commit(); con.close()
 
 def fidelity_deposits():
@@ -60,11 +63,17 @@ def split_income(amount):
 
 def balances(con):
     income = total_of(con, "SELECT SUM(amount) FROM income")
-    spent = total_of(con, "SELECT SUM(amount) FROM expenses")
+    # Only expenses paid from debit lower the debit balance
+    spent = total_of(con, "SELECT SUM(amount) FROM expenses WHERE paid_from = 'Debit' OR paid_from IS NULL")
     card_paid = total_of(con, "SELECT SUM(amount) FROM expenses WHERE category='Credit Card Payment'")
     fidelity = fidelity_deposits() * FIDELITY_AMOUNT
     buckets = {n: START_BUCKETS.get(n, 0) + income * SAVINGS_PCT * SPLIT.get(n, 0) for n in START_BUCKETS}
     buckets["Fidelity"] += fidelity
+    # Expenses paid from a savings bucket (like Gifts) come out of that bucket instead
+    for row in con.execute("SELECT paid_from, SUM(amount) AS t FROM expenses "
+                           "WHERE paid_from != 'Debit' GROUP BY paid_from"):
+        if row["paid_from"] in buckets:
+            buckets[row["paid_from"]] -= row["t"]
     savings = sum(buckets.values())
     # All income lands in debit, then the 70% moves out, so debit keeps the 30%.
     debit = START_DEBIT + income * (1 - SAVINGS_PCT) - spent - fidelity

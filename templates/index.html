@@ -2,13 +2,12 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My Money</title>
-<link rel="icon" type="image/png" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
 {# This month's spending vs. your personal budget (30% of this month's income) #}
 {% set ns = namespace(spent=0, inc=0) %}
-{% for e in expenses %}{% if e.date[:7] == today[:7] %}{% set ns.spent = ns.spent + e.amount %}{% endif %}{% endfor %}
+{% for e in expenses %}{% if e.date[:7] == today[:7] and (e.paid_from or 'Debit') == 'Debit' %}{% set ns.spent = ns.spent + e.amount %}{% endif %}{% endfor %}
 {% for i in incomes %}{% if i.date[:7] == today[:7] %}{% set ns.inc = ns.inc + i.amount %}{% endif %}{% endfor %}
 <body data-spent="{{ ns.spent }}" data-limit="{{ ns.inc * 0.30 }}"><main class="dash">
 <header>
@@ -52,13 +51,14 @@
     <input type="date" name="date" value="{{ today }}" required>
     <input type="number" name="amount" step="0.01" min="0" placeholder="Amount" required>
     <select name="category">{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select>
+    <select name="paid_from" title="Where the money comes from"><option value="Debit">Paid from Debit</option>{% for b in buckets %}<option value="{{ b }}">Paid from {{ b }}</option>{% endfor %}</select>
     <input name="note" placeholder="What was it?">
     <button>Add expense</button>
   </form>
   {% if by_category %}<h3>Where your money goes</h3>
   <div class="chart"><canvas id="spendChart"></canvas></div>{% endif %}
   <table>{% for e in expenses %}<tr>
-    <td>{{ e.date }}</td><td class="n">${{ "%.2f"|format(e.amount) }}</td><td>{{ e.category }}</td><td class="hint">{{ e.note }}</td>
+    <td>{{ e.date }}</td><td class="n">${{ "%.2f"|format(e.amount) }}</td><td>{{ e.category }}</td><td class="hint">{{ e.paid_from or 'Debit' }}</td><td class="hint">{{ e.note }}</td>
     <td class="act"><a href="/edit/expenses/{{ e.id }}">Edit</a>
       <form method="post" action="/delete/expenses/{{ e.id }}"><button class="link">Delete</button></form></td></tr>
   {% else %}<tr><td class="hint">No expenses yet.</td></tr>{% endfor %}</table>

@@ -46,3 +46,11 @@ def test_card_payment_does_not_change_total():
 
 def test_months_left_is_at_least_one():
     assert app.months_left("2000-01-01") == 1
+
+def test_expense_from_gifts_lowers_gifts_not_debit():
+    con = fresh_db()
+    con.execute("INSERT INTO income(date, amount, note) VALUES('2026-12-05', 1000, '')")
+    con.execute("INSERT INTO expenses(date, amount, category, note, paid_from) VALUES('2026-12-10', 50, 'Shopping', '', 'Gifts')")
+    buckets, savings, debit, owed, total = app.balances(con)
+    assert round(debit, 2) == 300
+    assert round(buckets["Gifts"], 2) == round(1000 * app.SAVINGS_PCT * app.SPLIT["Gifts"] - 50, 2)
